@@ -1,8 +1,8 @@
-# 最终分析报告
+# ylinux_old 安全分析报告
 
-数据来源为 [gwind/ylinux_old](https://github.com/gwind/ylinux_old)，固定源码版本 `8a7316deec88287d020eca21c38dad921b623ffc`。分析范围为认证与对象授权的有限静态审计。结果为两项确认、一项待验证；未声明全项目安全，也未进行动态利用验证。
+本次分析针对 [gwind/ylinux_old](https://github.com/gwind/ylinux_old)，源码版本为 `8a7316deec88287d020eca21c38dad921b623ffc`，重点检查认证和对象授权。结果为两项静态确认、一项待验证，具体依据和剩余条件见各项说明。
 
-[脱敏 Agent 结果](../outputs/analysis-results.json)保留实际候选与最终状态；[源码核验结果](../outputs/source-review.json)保留判定依据及引用。两份文件均不含具体运行日期、时间、原始日志、调用轨迹或执行环境信息。
+[Agent 分析结果](../outputs/analysis-results.json)记录候选和最终状态，[逐项核验记录](../outputs/source-review.json)列出复查依据与源码引用。
 
 
 ## VULN-001：wiki.editPostAJAX 缺少对象归属校验：任意登录用户可编辑他人帖子
@@ -46,4 +46,4 @@ app/wiki/urls.py 第54行把路径参数 postID 直接交给 editPostAJAX；app/
 
 ## 结论边界
 
-确认表示静态源码支持相应结论；待验证条件不计入确认漏洞。局部代码事实不自动证明扩大的影响，额外模型的肯定意见也不补足缺失事实。需要外部资料或运行时事实的部分继续保留为待验证。
+“确认”表示源码证据支持该项结论；需要外部资料或运行时事实补证的部分保留为“待验证”。本报告采用静态分析，尚未进行动态利用验证，结论范围以各项说明为准。

@@ -13,7 +13,7 @@
     "confirmed": 2,
     "needs_validation": 1
   },
-  "publication_note": "从已完成的 Agent 输出中裁剪分析字段；不包含运行元信息、原始日志或调用轨迹，不代表一次新的运行。",
+  "publication_note": "结果保留分析结论、复核状态和源码证据，省略配置和运行元数据。",
   "findings": [
     {
       "id": "VULN-001",
