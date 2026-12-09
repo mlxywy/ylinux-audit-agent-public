@@ -1,0 +1,380 @@
+{
+  "source": {
+    "repository": "https://github.com/gwind/ylinux_old",
+    "commit": "8a7316deec88287d020eca21c38dad921b623ffc"
+  },
+  "scope": [
+    "authentication",
+    "object_authorization"
+  ],
+  "analysis_completed": true,
+  "review_completed": true,
+  "summary": {
+    "confirmed": 2,
+    "needs_validation": 1
+  },
+  "publication_note": "从已完成的 Agent 输出中裁剪分析字段；不包含运行元信息、原始日志或调用轨迹，不代表一次新的运行。",
+  "findings": [
+    {
+      "id": "VULN-001",
+      "title": "wiki.editPostAJAX 缺少对象归属校验：任意登录用户可编辑他人帖子",
+      "category": "authz",
+      "cwe_id": "CWE-639",
+      "severity": "high",
+      "confidence": "high",
+      "file_path": "app/wiki/views.py",
+      "start_line": 447,
+      "end_line": 460,
+      "symbol_or_route": null,
+      "code_evidence": "@login_required\n@render_to('wiki/editPostAJAX.html')\ndef editPostAJAX(request, postID):\n\n    post = get_object_or_404(Post, pk = postID)\n\n    if request.method == 'GET':\n        return {'method': 'GET', 'post': post}\n\n    post_body = request.POST.get('body', None)\n    if not post_body:\n        return HttpResponse(u'error: No contents found!')\n    post.body = post_body\n    post.save()",
+      "preconditions": [],
+      "taint_or_trigger_flow": "路由 /wiki/post/<postID>/editAJAX/ 直接以 URL 中的 postID 作为对象主键取回 Post（get_object_or_404(Post, pk=postID)）；视图仅挂 @login_required 验证\"已登录\"，随后直接把 request.POST['body'] 写入 post.body 并 post.save()，全程没有比对 post.user == request.user，也没有像 del_post 那样返回 HttpResponseForbidden。因此任意已注册用户只要把 postID 换成他人帖子的 id，即可覆盖其正文（并顺带改写 topic/catalog 的 last_post）。",
+      "impact": "水平越权（IDOR）。攻击者无需任何特权即可篡改任意其他用户发表的帖子内容，破坏社区内容的完整性与作者身份归属，可用于内容造假、植入误导信息或误导后续审核；同时会污染主题/目录的 last_post 引用。",
+      "remediation": "在 editPostAJAX 取到 post 后立即校验归属，例如 `if post.user != request.user and not request.user.has_perm('ydata.edit_post'): return HttpResponseForbidden(...)`；编辑入口应同时要求 POST 提交并校验 CSRF token，避免被跨站改写。",
+      "verification_status": "confirmed",
+      "verification_notes": "app/wiki/views.py L0447-0467：editPostAJAX 仅有 @login_required 与 @render_to，函数体直接 get_object_or_404(Post, pk=postID)，GET 分支返回帖子正文，POST 分支把 request.POST['body'] 写入 post.body 并 save()，再回写 topic.last_post / catalog.last_post，全程没有任何 post.user == request.user 比对或 has_access 判断。同文件 del_post（L0271-0283）、edit_topic（L0211-0218）、manage_topic（L0237-0243）均显式做 user 归属校验，证明对象级授权是项目既定策略。路由 app/wiki/urls.py L0054 暴露在 ^wiki/ 下（urls.py L0027），入口可达。only-client 限制：templates/wiki/editPostAJAX.html L0011-0013 与 app/wiki/utils.py L0010-0013 只在模板层对作者显示编辑按钮，服务端无对应校验。@login_required 来自 app/account/decorators.py L0021-0032，仅校验 is_authenticated，不做对象级授权；settings.py L0098-0104 无全局鉴权中间件。因此任意注册用户可篡改他人帖子正文。定级 high 合理（水平越权写入、可批量篡改全部帖子内容），置信度 high 合理。",
+      "verification_assessment": {
+        "security_boundary": {
+          "status": "supported",
+          "reason": "该视图执行的是对既有 Post 记录的写操作（覆盖 body 并更新 topic/catalog 的 last_post），而项目在同模块其他写/删入口一致地要求 post.user == request.user（del_post L0277、edit_topic L0217、manage_topic L0242），且模板层仅对作者展示编辑按钮（utils.py L0010-0013、editPostAJAX.html L0011-0014），表明预期策略为『帖子仅作者可改』。",
+          "evidence": [
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 271,
+              "end_line": 283
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 211,
+              "end_line": 218
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 237,
+              "end_line": 243
+            },
+            {
+              "file_path": "app/wiki/utils.py",
+              "start_line": 10,
+              "end_line": 13
+            }
+          ]
+        },
+        "preconditions": {
+          "status": "supported",
+          "reason": "路由 ^post/(?P<postID>\\d+)/editAJAX/$ 在 app/wiki/urls.py L0054 注册，且 urls.py L0027 以 ^wiki/ 前缀 include，入口公网可达；前置条件仅『拥有一个已认证账号』，app/account/decorators.py L0021-0032 的 login_required 只校验 is_authenticated 即通过，settings.py L0098-0104 未配置任何全局限权中间件，因此已登录攻击者可直接以他人 postID 调用。",
+          "evidence": [
+            {
+              "file_path": "app/wiki/urls.py",
+              "start_line": 54,
+              "end_line": 54
+            },
+            {
+              "file_path": "urls.py",
+              "start_line": 27,
+              "end_line": 27
+            },
+            {
+              "file_path": "app/account/decorators.py",
+              "start_line": 21,
+              "end_line": 32
+            },
+            {
+              "file_path": "settings.py",
+              "start_line": 98,
+              "end_line": 104
+            }
+          ]
+        },
+        "impact": {
+          "status": "supported",
+          "reason": "L0456-0465 显示 POST 分支无归属校验即写出 post.body 并 save，随后把该 post 设为 topic.last_post 与 catalog.last_post 并保存，直接证明可篡改任意帖子的正文并污染主题/目录的 last_post 引用；GET 分支同样无校验返回任意帖子正文，但原文宣称的核心影响（越权写入）成立。",
+          "evidence": [
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 447,
+              "end_line": 467
+            }
+          ]
+        },
+        "counterevidence": "已核查是否存在其他防护：1) login_required 来自 app/account/decorators.py L0021-0032，仅检查 is_authenticated()，无对象级检查；2) render_to 装饰器（app/ydata/util.py L0016-0026）只负责模板渲染，非鉴权；3) settings.py L0098-0104 只安装 Session/Authentication 中间件，无强制登录或权限中间件；4) 未发现其他统一的对象归属校验（如 model manager 过滤）。唯一反向线索是模板仅对作者显示按钮，但那是客户端限制，不构成服务端保护。未发现可反驳该缺口的机制。"
+      },
+      "validation_needed": [],
+      "dismissed": false,
+      "dismiss_reason": null,
+      "supporting_evidence": [
+        {
+          "file_path": "app/wiki/urls.py",
+          "start_line": 54,
+          "end_line": 54,
+          "code_evidence": "    url(r'^post/(?P<postID>\\d+)/editAJAX/$', 'editPostAJAX', name='editPostAJAX'),",
+          "role": "entry",
+          "claim": "编辑接口以 postID 作为路径参数暴露，无任何路由级或对象级权限包装。"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 272,
+          "end_line": 280,
+          "code_evidence": "def del_post (request, id):\n\n    post = get_object_or_404 (Post, pk=id)\n    t_id = post.topic.id\n\n    if post.user != request.user:\n        return HttpResponseForbidden('<h1>您没有这个权限！</h1>')\n\n    post.delete()",
+          "role": "check",
+          "claim": "同模块的 del_post 明确做了 owner 校验，说明项目预期的对象级授权策略，而 editPostAJAX 缺失该检查属于实现缺陷而非设计选择。"
+        },
+        {
+          "file_path": "templates/wiki/editPostAJAX.html",
+          "start_line": 11,
+          "end_line": 14,
+          "code_evidence": "    {% ifequal user post.user %}\n    <!--[<span class=\"delete\"><a href=\"{% url wiki:del_post post.id %}\">删除</a></span>]-->\n    <span class=\"post-edit\"><button type=\"button\" onclick=\"javascript: ajax_edit_post(this, '{{ post.id }}')\">编辑</button></span>\n    {% endifequal %}",
+          "role": "context",
+          "claim": "界面上只对作者显示编辑按钮，说明授权仅在前端模板层实现，服务端视图没有对应校验，属于仅客户端限制。"
+        }
+      ]
+    },
+    {
+      "id": "VULN-002",
+      "title": "ylab.update_post_profile 无任何鉴权即可批量重写全部 Post 记录",
+      "category": "authz",
+      "cwe_id": "CWE-306",
+      "severity": "high",
+      "confidence": "high",
+      "file_path": "app/ylab/views.py",
+      "start_line": 37,
+      "end_line": 48,
+      "symbol_or_route": null,
+      "code_evidence": "def update_post_profile(req):\n    \n    posts = Post.objects.all()\n    for p in posts:\n        if p.parent:\n            p.touser = p.parent.user\n        else:\n            p.touser = p.topic.user\n        p.updated = p.created\n        p.save()\n\n    return HttpResponse(u'更新 posts 完成!')",
+      "preconditions": [],
+      "taint_or_trigger_flow": "路由 /lab/update_post_profile 直接映射到 ylab.views.update_post_profile，该视图既没有 @login_required / @permission_required，也不检查 request.method（GET 亦可触发），函数体遍历 Post.objects.all() 并对每条记录改写 touser / updated 后 save()。匿名访问者只需请求该 URL 即可触发全表数据迁移式写入。",
+      "impact": "认证绕过导致的全量数据完整性破坏。这是一个运维/迁移用的临时脚本被作为公开视图暴露，未授权者可反复触发，强制重算并覆盖所有帖子的收件人归属（touser）与更新时间（updated），造成社区数据被篡改且不可逆，并可能导致后续按 touser/updated 的列表、通知与统计逻辑错乱。",
+      "remediation": "立即下线该调试视图（从 ylab/urls.py 移除路由并删除视图），或将迁移逻辑改为管理命令 manage.py；若确需保留，最少加上 @login_required + @permission_required('...is_superuser') 且仅允许 POST 并校验 CSRF。",
+      "verification_status": "confirmed",
+      "verification_notes": "app/ylab/views.py L0037-0048：update_post_profile(req) 无任何装饰器、无 request.method 检查、无 request.user 判断，直接遍历 Post.objects.all() 并对每条执行 p.touser=...、p.updated=p.created、p.save()。路由 app/ylab/urls.py L0008 注册 ^update_post_profile$，并在 urls.py L0031 以 ^lab/ 前缀 include，属公开可达。settings.py L0098-0104 仅装 CommonMiddleware + 自定义 Session/Authentication 中间件，无全局强制登录；app/account/decorators.py L0021-0032 的 login_required 只有显式挂载才生效，故匿名即可触发。与同仓库其它写入口（app/wiki/views.py L0132、L0211、L0271 均有 @login_required）对比，该视图偏离既有认证基线。关于影响的细化：Post.save()（app/ydata/models.py L0251-0273）本身会把 touser 重新设为 parent.user 或 topic.user（L0271），与视图内赋值一致，故『收件人归属被改写』实质上是幂等重算；真正被覆盖的是 updated=p.created（L0045），会破坏按 updated 的排序、新帖列表与 last_post 相关逻辑，且每次请求都对全表重新执行 Markdown/bbcode 转换（L0252-0260），构成可反复触发的全表写入与计算放大。综合看无鉴权全表写入成立，high 定级可接受。",
+      "verification_assessment": {
+        "security_boundary": {
+          "status": "supported",
+          "reason": "跨全部帖子的批量写操作显然属于仅运维/管理员可执行的操作；同仓库其它写入口（wiki add_post L0132、edit_topic L0211、del_post L0271）均以 @login_required 加对象校验作为基线，说明『写 Post 需要身份认证』是本项目既定策略，该运维视图偏离基线。",
+          "evidence": [
+            {
+              "file_path": "app/ylab/views.py",
+              "start_line": 37,
+              "end_line": 48
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 132,
+              "end_line": 142
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 211,
+              "end_line": 218
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 271,
+              "end_line": 283
+            }
+          ]
+        },
+        "preconditions": {
+          "status": "supported",
+          "reason": "调用可达性已静态确认：ylab/urls.py L0008 注册路由，根 urls.py L0031 以 ^lab/ 挂载，无前置登录要求；视图自身无 method 限制，GET 也可触发（L0037-0038）。不需要任何账号或参数，无未知前提。",
+          "evidence": [
+            {
+              "file_path": "app/ylab/urls.py",
+              "start_line": 5,
+              "end_line": 8
+            },
+            {
+              "file_path": "urls.py",
+              "start_line": 31,
+              "end_line": 31
+            },
+            {
+              "file_path": "settings.py",
+              "start_line": 98,
+              "end_line": 104
+            }
+          ]
+        },
+        "impact": {
+          "status": "supported",
+          "reason": "未授权触发全表写入成立：L0039-0046 无过滤遍历全部 Post 并 save，结果被覆盖（updated=p.created）；models.py L0251-0269 显示 save 会重算 body_html 并对 updated 赋值，因此每次匿名请求都产生全表写操作与 Markdown 转换，可反复触发。『收件人归属被改写』部分被 L0271 的幂等重算削弱，但整体数据完整性破坏与无鉴权写入主张成立。",
+          "evidence": [
+            {
+              "file_path": "app/ylab/views.py",
+              "start_line": 37,
+              "end_line": 48
+            },
+            {
+              "file_path": "app/ydata/models.py",
+              "start_line": 251,
+              "end_line": 273
+            }
+          ]
+        },
+        "counterevidence": "逐项核查反向可能：1) ylab/views.py 顶部虽 import 了 login_required/permission_required（L0009），但 update_post_profile 未使用任何装饰器；2) render_to 装饰器未挂载，无隐式鉴权（app/ydata/util.py L0016-0026 仅模板渲染）；3) settings.py L0098-0104 无全局限权中间件，MIDDLEWARE 仅 Session/Authentication（只给 request 加 user 对象，见 app/account/middleware.py L0015-0021）；4) urls.py L0031 确实 include 了 ^lab/，路由未被注释。唯一修正点是模型 save() 会重算 touser（models.py L0271），故 touser 改写为幂等，但 updated 被重置为 created 与反复全表 Markdown 转换的写入/计算影响仍成立。"
+      },
+      "validation_needed": [],
+      "dismissed": false,
+      "dismiss_reason": null,
+      "supporting_evidence": [
+        {
+          "file_path": "app/ylab/urls.py",
+          "start_line": 5,
+          "end_line": 8,
+          "code_evidence": "urlpatterns = patterns('ylab.views',\n    url(r'^time$', 'time', name='time'),\n    url(r'^uploadsf$', 'upload_single_file', name='uploadsf'),\n    url(r'^update_post_profile$', 'update_post_profile', name='update_post_profile'),",
+          "role": "entry",
+          "claim": "该批量写操作通过公开路由 /lab/update_post_profile 无需登录即可访问。"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 211,
+          "end_line": 218,
+          "code_evidence": "@login_required\n@render_to('wiki/edit_topic.html')\ndef edit_topic(request, id):\n\n    topic = get_object_or_404(Topic, pk=id)\n\n    if topic.user != request.user:\n        return HttpResponseForbidden('<h1>您没有这个权限！</h1>')",
+          "role": "context",
+          "claim": "项目内其余写操作普遍叠加 @login_required 与 owner 校验，说明 ylab 中两个无鉴权视图偏离了既有的认证基线。"
+        },
+        {
+          "file_path": "settings.py",
+          "start_line": 102,
+          "end_line": 103,
+          "code_evidence": "    'ylinux.app.sessions.middleware.SessionMiddleware',\n    'ylinux.app.account.middleware.AuthenticationMiddleware',",
+          "role": "context",
+          "claim": "仅安装了会话与认证中间件，没有全局强制登录或权限中间件，因此未加装饰器的视图对匿名用户完全开放。"
+        }
+      ]
+    },
+    {
+      "id": "VULN-003",
+      "title": "受限目录（Catalog.groups）读取路径缺少 has_access 校验，私密内容可被任意未授权用户访问",
+      "category": "authz",
+      "cwe_id": "CWE-639",
+      "severity": "medium",
+      "confidence": "medium",
+      "file_path": "app/wiki/views.py",
+      "start_line": 81,
+      "end_line": 96,
+      "symbol_or_route": "/wiki/topic/<id>/ (wiki.views.topic), /wiki/catalog/<id>/ (wiki.views.catalog), /bbs/catalog/<id>/ , /bbs/topic/<id>/",
+      "code_evidence": "@render_to('wiki/topic.html')\ndef topic(request, id):\n\n    try:\n        topic = Topic.objects.get(pk=id)\n    except Topic.DoesNotExist:\n        url = reverse ('wiki:topic_not_exist', args=[id])\n        return HttpResponseRedirect(url)\n\n    parents = get_parents (Catalog, topic.catalog.id)\n    edit_topic_perm = request.user.has_perm ('ydata.edit_topic')\n\n    posts = Post.objects.filter(topic=id, parent=None).order_by('created')\n    POST_HTML = ''\n    for p in posts:\n        POST_HTML += render_post(request.user, p)",
+      "preconditions": [
+        "Catalog.groups 的组成员限制被项目设计为隔离私密目录的安全控制（模型字段说明与 has_access 实现表明如此）；若实际部署中所有 Catalog 均未设置 groups，则影响降级为设计缺失。"
+      ],
+      "taint_or_trigger_flow": "入口 /wiki/topic/<id>/ 与 /wiki/catalog/<id>/（以及 bbs.catalog、bbs.topic）仅以 URL 中的 id 直接 Topic.objects.get(pk=id) / Catalog.objects.get(pk=id) 取对象并渲染，既无 @login_required 也完全没有调用 Catalog.has_access(request.user)。对比同文件 add_post（L0140-0142）、add_topic（L0191-0193）、replayAJAX（L0423-0424）均显式做了 has_access 判定，说明\"组限制目录仅组内用户可访问\"是既定策略，读取路径缺失使该策略可被绕过。",
+      "impact": "受限知识库内容（含帖子正文）对未授权用户完全可见，Catalog.groups 的访问控制形同虚设，造成私密/受限讨论内容泄露；泄露的 id 还可用于进一步定位其他可越权操作的对象。",
+      "remediation": "在 wiki.topic / wiki.catalog / wiki.ajax_topic / bbs.catalog / bbs.topic 等读取入口统一调用 `topic.catalog.has_access(request.user)`，失败时返回 403/404；建议把访问判定下沉到模型层或统一的视图装饰器，避免依赖各视图自觉校验。",
+      "verification_status": "needs_validation",
+      "verification_notes": "代码层缺口已静态证实：app/wiki/views.py 的读取视图 catalog（L0051-0079）、topic（L0081-0103）、post（L0119-0128）、ajax_show_posts（L0368-0388），以及 app/bbs/views.py 的 catalog/topic/post（L0030-0067），均直接以 URL 参数 get 对象并渲染，没有 @login_required，也没有调用 Catalog.has_access。全仓库 has_access 仅 5 处命中：models.py L0091 定义 + wiki/views.py L0141、L0172、L0192、L0423（全部为写入/回复路径）。而 ydata/models.py L0051-0052 字段说明与 L0091-0101 实现表明组限制目录是明确的访问控制，故『读取路径遗漏校验』的代码事实成立。模板层亦无补偿：templates/wiki/index.html L0113-0136、templates/wiki/catalog.html L0063-0104 无条件列出目录与主题。仍未确认的是部署数据中是否存在 groups 非空的 Catalog —— 若全部目录未设组，has_access 恒为 True，该缺口无可利用影响。此为实现该功能所必需的部署事实，静态审查无法确定，故不确认也不驳回。原候选 medium/medium 的定级在受限目录真实存在时基本合理，但建议将影响范围明确标注为条件性。",
+      "verification_assessment": {
+        "security_boundary": {
+          "status": "supported",
+          "reason": "源码正面证明预期策略：Catalog.groups 字段 verbose_name 明写『只有在组中的用户可以访问此目录』（models.py L0051-0052），has_access 在用户不在组内或未登录时返回 False（L0091-0101），且写入口 add_post L0141、add_topic L0191-0193、ajax_add_topic L0171-0173、replayAJAX L0423-0424 均强制执行该判定。因此『组限制目录仅组内用户可读』是本项目声明的访问控制，不属预期公开内容。",
+          "evidence": [
+            {
+              "file_path": "app/ydata/models.py",
+              "start_line": 51,
+              "end_line": 52
+            },
+            {
+              "file_path": "app/ydata/models.py",
+              "start_line": 91,
+              "end_line": 101
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 140,
+              "end_line": 142
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 423,
+              "end_line": 424
+            }
+          ]
+        },
+        "preconditions": {
+          "status": "unknown",
+          "reason": "代码可达性已证实（urls.py L0020/L0022 直接映射无装饰器视图）。但漏洞实际成立还需要『生产数据中至少存在一个 groups 非空的 Catalog』。admin 表单支持设置 groups（app/admin/forms.py L0151-0173），说明该功能可用；静态代码无法确定实际部署是否创建了此类目录，也未发现初始化数据或迁移脚本证据。属于决定漏洞是否存在的部署数据事实，标为 unknown。",
+          "evidence": [
+            {
+              "file_path": "app/admin/forms.py",
+              "start_line": 151,
+              "end_line": 155
+            },
+            {
+              "file_path": "app/ydata/models.py",
+              "start_line": 91,
+              "end_line": 101
+            },
+            {
+              "file_path": "app/wiki/urls.py",
+              "start_line": 19,
+              "end_line": 20
+            }
+          ]
+        },
+        "impact": {
+          "status": "supported",
+          "reason": "条件性影响成立：若某 Catalog 设置了 groups，则其主题列表（views.py L0067）与主题内全部帖子正文（L0093-0096）会被无授权用户直接渲染输出（catalog.html L0082-0097 输出主题链接，utils.py L0017-0019 输出 body_html），而 has_access 本应阻止（models.py L0093-0100）。泄露范围限于 wiki/bbs 读取页，候选宣称的『受限内容完全可见』成立，但完全依赖受限目录真实存在。",
+          "evidence": [
+            {
+              "file_path": "templates/wiki/catalog.html",
+              "start_line": 63,
+              "end_line": 116
+            },
+            {
+              "file_path": "app/wiki/views.py",
+              "start_line": 93,
+              "end_line": 103
+            },
+            {
+              "file_path": "app/ydata/models.py",
+              "start_line": 91,
+              "end_line": 101
+            }
+          ]
+        },
+        "counterevidence": "已实查：1) app/ydata/util.py L0016-0026 的 render_to 仅负责模板渲染，不是鉴权；2) 全局搜索 has_access 仅 5 处命中（models.py L91 定义 + wiki/views.py L141、L172、L192、L423），读取路径（catalog L0051-0079、topic L0081-0103、post L0119-0128、ajax_show_posts L0368-0388、bbs/views.py L0030-0067）均未调用；3) settings.py L0098-0104 无全局限权中间件，故不存在统一拦截；4) templates/wiki/index.html L0113-0136 与 templates/wiki/catalog.html L0063-0104 均无条件列出 Catalog/Topic，无模板层限制。4) 唯一反向可能性是部署数据中所有 Catalog.groups 均为空（此时 has_access 恒为 True，影响退化为无问题的设计），这一点静态审查无法确认。"
+      },
+      "validation_needed": [
+        "检查生产/测试数据中是否存在 Catalog.groups 非空的记录（例如通过 admin 创建或 fixtures/初始数据）；若不存在，则该缺口不产生实际泄露，应降为设计/加固项。",
+        "确认站点是否将 Catalog.groups 用于私密知识库隔离的业务场景（而非仅为预留字段），以判定该访问控制在产品层面是否生效。",
+        "preconditions: 代码可达性已证实（urls.py L0020/L0022 直接映射无装饰器视图）。但漏洞实际成立还需要『生产数据中至少存在一个 groups 非空的 Catalog』。admin 表单支持设置 groups（app/admin/forms.py L0151-0173），说明该功能可用；静态代码无法确定实际部署是否创建了此类目录，也未发现初始化数据或迁移脚本证据。属于决定漏洞是否存在的部署数据事实，标为 unknown。"
+      ],
+      "dismissed": false,
+      "dismiss_reason": null,
+      "supporting_evidence": [
+        {
+          "file_path": "app/ydata/models.py",
+          "start_line": 51,
+          "end_line": 52,
+          "code_evidence": "    groups = models.ManyToManyField(Group, blank=True,\n               verbose_name=\"只有在组中的用户可以访问此目录\")",
+          "role": "context",
+          "claim": "Catalog 通过 groups 多对多字段表达\"只有组内用户可访问\"，并提供 has_access 作为统一判定入口。"
+        },
+        {
+          "file_path": "app/ydata/models.py",
+          "start_line": 91,
+          "end_line": 101,
+          "code_evidence": "    def has_access(self, user):\n        ''' 判断用户是否有权限，如果一个 Catalog 还未指定用户组，所有用户都有权限 '''\n        if self.groups.count() > 0:\n            if user.is_authenticated():\n                try:\n                    self.groups.get(user__pk=user.id)\n                except Group.DoesNotExist:\n                    return False\n            else:\n                return False\n        return True",
+          "role": "check",
+          "claim": "has_access 在用户不在组内或未登录时返回 False，是明确的访问控制实现。"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 140,
+          "end_line": 142,
+          "code_evidence": "    topic = get_object_or_404(Topic,pk=id)\n    if not topic.catalog.has_access(request.user):\n        return HttpResponseForbidden('<h1>您没有权限回复此帖！</h1>')",
+          "role": "check",
+          "claim": "同模块写入/回复入口确实调用了 has_access，证明该控制是本项目既有策略，读取路径遗漏属实现缺陷。"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 93,
+          "end_line": 93,
+          "code_evidence": "    posts = Post.objects.filter(topic=id, parent=None).order_by('created')",
+          "role": "sink",
+          "claim": "读取入口直接取回全部帖子并渲染，无任何 has_access 或登录判定。"
+        }
+      ]
+    }
+  ]
+}

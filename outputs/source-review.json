@@ -1,0 +1,355 @@
+{
+  "method": "对最终候选的源码引用、完整主张、必要前提和影响范围进行静态核验；额外模型意见不能补足缺失事实。没有动态利用验证。",
+  "counts": {
+    "retained": 2,
+    "needs_validation": 1
+  },
+  "items": [
+    {
+      "id": "VULN-001",
+      "group": "retained",
+      "decision": "保留：服务端缺少对象归属校验，登录用户可改写任意帖子正文",
+      "reason": "app/wiki/urls.py 第54行把路径参数 postID 直接交给 editPostAJAX；app/wiki/views.py 447-451 仅有 @login_required 并按 pk 取回任意 Post，456-460 将 request.POST 的 body 直接写入 post.body 后保存，未见 post.user == request.user 或等价权限判断。同文件 277-278 的 del_post 和 217-218 的 edit_topic 都有 owner 校验，templates/wiki/editPostAJAX.html 11-14 也仅对作者显示编辑入口，支持“服务端应有对象级授权”的判断；app/account/decorators.py 21-31 与 77-79 表明 login_required 只验证 is_authenticated，不提供对象级权限。原主张的核心访问控制缺陷未超出源码证据；impact 中改写 topic/catalog 的 last_post 由 app/wiki/views.py 462-465 直接证实。",
+      "scope": "静态可确认的是：仓库源码中该路由/视图对已登录用户没有对象级归属校验，任意数字 postID 对应的帖子正文可被覆盖，并会更新 topic/catalog 的 last_post；未做运行时验证，未验证未启动旧应用、部署层反向代理或账户注册流程是否另有额外限制，也未实际发送请求。这些未验证边界不影响源码层面可证明的缺陷。",
+      "review_basis": "逐行核对 URL 路由、登录装饰器实现、目标视图的取对象与写入路径、同模块其他写操作的 owner 校验，以及模板中的前端限制；仅引用给定文件。本次为同一模型的另一次静态复核，不是人工真值或运行时验证。",
+      "refs": [
+        [
+          "app/wiki/urls.py",
+          54
+        ],
+        [
+          "app/wiki/views.py",
+          447
+        ],
+        [
+          "app/wiki/views.py",
+          451
+        ],
+        [
+          "app/wiki/views.py",
+          456
+        ],
+        [
+          "app/wiki/views.py",
+          460
+        ],
+        [
+          "app/wiki/views.py",
+          462
+        ],
+        [
+          "app/wiki/views.py",
+          465
+        ],
+        [
+          "app/wiki/views.py",
+          277
+        ],
+        [
+          "app/wiki/views.py",
+          217
+        ],
+        [
+          "templates/wiki/editPostAJAX.html",
+          11
+        ],
+        [
+          "app/account/decorators.py",
+          21
+        ],
+        [
+          "app/account/decorators.py",
+          77
+        ]
+      ],
+      "evidence_checks": [
+        {
+          "file_path": "app/wiki/urls.py",
+          "start_line": 54,
+          "end_line": 54,
+          "quote": "    url(r'^post/(?P<postID>\\d+)/editAJAX/$', 'editPostAJAX', name='editPostAJAX'),"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 447,
+          "end_line": 451,
+          "quote": "@login_required\n@render_to('wiki/editPostAJAX.html')\ndef editPostAJAX(request, postID):\n\n    post = get_object_or_404(Post, pk = postID)"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 456,
+          "end_line": 460,
+          "quote": "    post_body = request.POST.get('body', None)\n    if not post_body:\n        return HttpResponse(u'error: No contents found!')\n    post.body = post_body\n    post.save()"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 462,
+          "end_line": 465,
+          "quote": "    post.topic.last_post = post\n    post.topic.save()\n    post.topic.catalog.last_post = post\n    post.topic.catalog.save()"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 277,
+          "end_line": 278,
+          "quote": "    if post.user != request.user:\n        return HttpResponseForbidden('<h1>您没有这个权限！</h1>')"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 217,
+          "end_line": 218,
+          "quote": "    if topic.user != request.user:\n        return HttpResponseForbidden('<h1>您没有这个权限！</h1>')"
+        },
+        {
+          "file_path": "templates/wiki/editPostAJAX.html",
+          "start_line": 11,
+          "end_line": 14,
+          "quote": "    {% ifequal user post.user %}\n    <!--[<span class=\"delete\"><a href=\"{% url wiki:del_post post.id %}\">删除</a></span>]-->\n    <span class=\"post-edit\"><button type=\"button\" onclick=\"javascript: ajax_edit_post(this, '{{ post.id }}')\">编辑</button></span>\n    {% endifequal %}"
+        },
+        {
+          "file_path": "app/account/decorators.py",
+          "start_line": 21,
+          "end_line": 24,
+          "quote": "def login_required(function=None, redirect_field_name=REDIRECT_FIELD_NAME):\n    \"\"\"\n    Decorator for views that checks that the user is logged in, redirecting\n    to the log-in page if necessary."
+        },
+        {
+          "file_path": "app/account/decorators.py",
+          "start_line": 77,
+          "end_line": 79,
+          "quote": "    def __call__(self, request, *args, **kwargs):\n        if self.test_func(request.user):\n            return self.view_func(request, *args, **kwargs)"
+        }
+      ]
+    },
+    {
+      "id": "VULN-002",
+      "group": "retained",
+      "decision": "保留：无鉴权公开路由可触发对全部 Post 的字段重写。",
+      "reason": "源码直接支持核心主张：app/ylab/views.py 第37行起为普通视图函数，未见 @login_required/@permission_required 或 request.method 检查；第39行 Post.objects.all() 遍历全表，第42/44行改写 touser，第45行改写 updated，第46行逐条 save。app/ylab/urls.py 第8行将该函数挂为 update_post_profile，根 urls.py 第31行以 /lab/ 前缀包含；settings.py 仅配置会话与认证中间件，account/middleware.py 的 AuthenticationMiddleware 仅挂载 request.user 后返回，无全局登录拦截。因此匿名 GET 请求可触发全表写入这一点获支持。原主张中“运维/迁移脚本”的意图、绝对“不可逆”以及下游列表/通知/统计必然错乱，源码未直接证明，不应作为已确认的扩展影响；但其核心无鉴权全表覆盖成立。",
+      "scope": "已静态确认：/lab/update_post_profile 路由存在且可达、视图无登录/权限装饰器、无 HTTP 方法限制、会对 Post 全表写 touser 与 updated。未验证：实际部署是否对外暴露、运行时数据库内容与备份、写入是否可恢复、下游列表/通知/统计的具体行为，以及所谓临时迁移脚本的用途。",
+      "review_basis": "逐条核对 app/ylab/views.py 37-48 的函数实现、app/ylab/urls.py 5-8 与根 urls.py 31 的路由包含关系，以及 settings.py 98-104 和 app/account/middleware.py 15-21 的中间件行为；仅做源码静态复核，未运行应用或发出请求。这是同一模型的另一次静态复核，不是人工真值或运行时验证。",
+      "refs": [
+        [
+          "app/ylab/views.py",
+          37
+        ],
+        [
+          "app/ylab/views.py",
+          39
+        ],
+        [
+          "app/ylab/views.py",
+          42
+        ],
+        [
+          "app/ylab/views.py",
+          44
+        ],
+        [
+          "app/ylab/views.py",
+          45
+        ],
+        [
+          "app/ylab/views.py",
+          46
+        ],
+        [
+          "app/ylab/urls.py",
+          8
+        ],
+        [
+          "urls.py",
+          31
+        ],
+        [
+          "settings.py",
+          102
+        ],
+        [
+          "settings.py",
+          103
+        ],
+        [
+          "app/account/middleware.py",
+          20
+        ]
+      ],
+      "evidence_checks": [
+        {
+          "file_path": "app/ylab/views.py",
+          "start_line": 37,
+          "end_line": 37,
+          "quote": "def update_post_profile(req):"
+        },
+        {
+          "file_path": "app/ylab/views.py",
+          "start_line": 39,
+          "end_line": 39,
+          "quote": "    posts = Post.objects.all()"
+        },
+        {
+          "file_path": "app/ylab/views.py",
+          "start_line": 41,
+          "end_line": 45,
+          "quote": "        if p.parent:\n            p.touser = p.parent.user\n        else:\n            p.touser = p.topic.user\n        p.updated = p.created"
+        },
+        {
+          "file_path": "app/ylab/views.py",
+          "start_line": 46,
+          "end_line": 46,
+          "quote": "        p.save()"
+        },
+        {
+          "file_path": "app/ylab/urls.py",
+          "start_line": 5,
+          "end_line": 8,
+          "quote": "urlpatterns = patterns('ylab.views',\n    url(r'^time$', 'time', name='time'),\n    url(r'^uploadsf$', 'upload_single_file', name='uploadsf'),\n    url(r'^update_post_profile$', 'update_post_profile', name='update_post_profile'),"
+        },
+        {
+          "file_path": "urls.py",
+          "start_line": 31,
+          "end_line": 31,
+          "quote": "    (r'^lab/', include('ylinux.app.ylab.urls', namespace='lab')),"
+        },
+        {
+          "file_path": "settings.py",
+          "start_line": 102,
+          "end_line": 103,
+          "quote": "    'ylinux.app.sessions.middleware.SessionMiddleware',\n    'ylinux.app.account.middleware.AuthenticationMiddleware',"
+        },
+        {
+          "file_path": "app/account/middleware.py",
+          "start_line": 20,
+          "end_line": 21,
+          "quote": "        request.__class__.user = LazyUser()\n        return None"
+        }
+      ]
+    },
+    {
+      "id": "VULN-003",
+      "group": "needs_validation",
+      "decision": "保留已核验静态事实，完整主张仍待验证",
+      "reason": "交付侧 AI 的肯定意见支持核心静态缺口，同时在自身复核中明确指出部分扩展路径及进一步影响尚未获得充分源码支持。候选列出的部署或业务前提也不是已确认事实。按完整原主张判定，维持 Agent 的 needs_validation；已核验的核心代码事实单独保留，不把额外 AI 的肯定意见视为补充证据。",
+      "scope": "未解决条件：检查生产/测试数据中是否存在 Catalog.groups 非空的记录（例如通过 admin 创建或 fixtures/初始数据）；若不存在，则该缺口不产生实际泄露，应降为设计/加固项。；确认站点是否将 Catalog.groups 用于私密知识库隔离的业务场景（而非仅为预留字段），以判定该访问控制在产品层面是否生效。；preconditions: 代码可达性已证实（urls.py L0020/L0022 直接映射无装饰器视图）。但漏洞实际成立还需要『生产数据中至少存在一个 groups 非空的 Catalog』。admin 表单支持设置 groups（app/admin/forms.py L0151-0173），说明该功能可用；静态代码无法确定实际部署是否创建了此类目录，也未发现初始化数据或迁移脚本证据。属于决定漏洞是否存在的部署数据事实，标为 unknown。。交付侧 AI 自报的其他核验边界：已核验：wiki 的 catalog/topic 读取视图无 has_access/login_required；has_access 及 groups 字段说明构成读取访问策略；写入路径实施该策略；URL 路由可达。未验证/边界：bbs.catalog、bbs.topic 的实际视图源码未提供（仅 urls.py），其缺检查未核验；是否确有部署实例设置了非空 groups 的 Catalog 属运行/部署未知；模板未提供，未见渲染层再过滤（但视图已返回未过滤的 posts/topics）；‘泄露 id 进一步定位其他越权对象’无源码依据。结论为同一模型的另一次静态复核，非人工真值或运行时验证。",
+      "review_basis": "比较 Agent 与盲于其状态的逐项 AI 复核所给的具体论据，并逐条匹配引用原文；区分已支持的静态弱点、原完整主张及实际部署影响。未进行运行时验证。",
+      "refs": [
+        [
+          "app/wiki/views.py",
+          57
+        ],
+        [
+          "app/wiki/views.py",
+          67
+        ],
+        [
+          "app/wiki/views.py",
+          85
+        ],
+        [
+          "app/wiki/views.py",
+          93
+        ],
+        [
+          "app/wiki/views.py",
+          141
+        ],
+        [
+          "app/wiki/views.py",
+          192
+        ],
+        [
+          "app/wiki/views.py",
+          423
+        ],
+        [
+          "app/ydata/models.py",
+          51
+        ],
+        [
+          "app/ydata/models.py",
+          91
+        ],
+        [
+          "app/wiki/urls.py",
+          20
+        ],
+        [
+          "app/wiki/urls.py",
+          22
+        ]
+      ],
+      "evidence_checks": [
+        {
+          "file_path": "app/ydata/models.py",
+          "start_line": 51,
+          "end_line": 52,
+          "quote": "    groups = models.ManyToManyField(Group, blank=True,\n               verbose_name=\"只有在组中的用户可以访问此目录\")"
+        },
+        {
+          "file_path": "app/ydata/models.py",
+          "start_line": 91,
+          "end_line": 94,
+          "quote": "    def has_access(self, user):\n        ''' 判断用户是否有权限，如果一个 Catalog 还未指定用户组，所有用户都有权限 '''\n        if self.groups.count() > 0:\n            if user.is_authenticated():"
+        },
+        {
+          "file_path": "app/ydata/models.py",
+          "start_line": 97,
+          "end_line": 100,
+          "quote": "                except Group.DoesNotExist:\n                    return False\n            else:\n                return False"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 55,
+          "end_line": 59,
+          "quote": "    if id:\n        try:\n            catalog = Catalog.objects.get(pk=id)\n        except Catalog.DoesNotExist:\n            url = reverse ('wiki:catalog_not_exist', args=[id])"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 67,
+          "end_line": 67,
+          "quote": "    topics = Topic.objects.filter(catalog=id).exclude(hidden=1).exclude(recycled=1).order_by('-updated')[curpage:20]"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 81,
+          "end_line": 82,
+          "quote": "@render_to('wiki/topic.html')\ndef topic(request, id):"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 84,
+          "end_line": 88,
+          "quote": "    try:\n        topic = Topic.objects.get(pk=id)\n    except Topic.DoesNotExist:\n        url = reverse ('wiki:topic_not_exist', args=[id])\n        return HttpResponseRedirect(url)"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 93,
+          "end_line": 96,
+          "quote": "    posts = Post.objects.filter(topic=id, parent=None).order_by('created')\n    POST_HTML = ''\n    for p in posts:\n        POST_HTML += render_post(request.user, p)"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 140,
+          "end_line": 142,
+          "quote": "    topic = get_object_or_404(Topic,pk=id)\n    if not topic.catalog.has_access(request.user):\n        return HttpResponseForbidden('<h1>您没有权限回复此帖！</h1>')"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 191,
+          "end_line": 193,
+          "quote": "    catalog = get_object_or_404(Catalog,pk=id)\n    if not catalog.has_access(request.user):\n        return HttpResponseForbidden(u'<h2>你没有权限在此组中发贴！</h2>')"
+        },
+        {
+          "file_path": "app/wiki/views.py",
+          "start_line": 423,
+          "end_line": 424,
+          "quote": "        if not topic.catalog.has_access(request.user):\n            return HttpResponse(u'<h1>您没有权限回复此帖！</h1>')"
+        },
+        {
+          "file_path": "app/wiki/urls.py",
+          "start_line": 22,
+          "end_line": 22,
+          "quote": "    url(r'^topic/(?P<id>\\d+)/$', 'topic', name='show_topic'),"
+        }
+      ]
+    }
+  ]
+}
